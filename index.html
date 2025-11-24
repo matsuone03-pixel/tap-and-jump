@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>タップでジャンプ</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&family=Noto+Sans+JP:wght@300;400;600;700&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #E8F4F8 0%, #F0F8FF 50%, #FFFFFF 100%);
+            font-family: 'Poppins', 'Noto Sans JP', sans-serif;
+            overflow: hidden;
+        }
+        
+        #game-container {
+            background: transparent;
+            box-shadow: 0 20px 60px rgba(100, 150, 200, 0.15);
+            border-radius: 24px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <script>
+        const config = {
+            type: Phaser.AUTO,
+            width: 400,
+            height: 700,
+            parent: 'game-container',
+            backgroundColor: '#F0F8FF',
+            physics: {
+                default: 'arcade',
+                arcade: {
+                    gravity: { y: 800 },
+                    debug: false
+                }
+            },
+            scene: {
+                preload: preload,
+                create: create,
+                update: update
+            }
+        };
+
+        const game = new Phaser.Game(config);
+
+        let player;
+        let playerContainer;
+        let enemies;
+        let score = 0;
+        let bestScore = 0;
+        let gameCount = 0;
+        let scoreText;
+        let gameOver = false;
+        let gameStarted = false;
+        let gameStartTime;
+        let enemySpawnTimer;
+        let difficultyTimer = 0;
+        let baseEnemySpeed = 150;
+        let baseSpawnDelay = 1500;
+        let ground;
+        let startScreen;
+        let playerGlow;
+        let scene;
+
+        // ローカルストレージから記録を読み込み
+        function loadGameData() {
+            const savedBest = localStorage.getItem('tapJumpBestScore');
+            const savedCount = localStorage.getItem('tapJumpGameCount');
+            
+            if (savedBest) {
+                bestScore = parseFloat(savedBest);
+            }
+            if (savedCount) {
+                gameCount = parseInt(savedCount);
+            }
+        }
+
+        // 記録を保存
+        function saveGameData() {
+            localStorage.setItem('tapJumpBestScore', bestScore.toFixed(1));
+            localStorage.setItem('tapJumpGameCount', gameCount.toString());
+        }
+
+        // データリセット
+        function resetGameData() {
+            localStorage.removeItem('tapJumpBestScore');
+            localStorage.removeItem('tapJumpGameCount');
+            bestScore = 0;
+            gameCount = 0;
+        }
+
+        function preload() {
+            // ゲーム開始時にデータ読み込み
+            loadGameData();
+        }
+
+        function create() {
+            scene = this;
+            
+            // グラデーション背景
+            const bg = this.add.graphics();
+            bg.fillGradientStyle(0xE8F4F8, 0xE8F4F8, 0xFFFFFF, 0xFFFFFF, 1);
+            bg.fillRect(0, 0, 400, 700);
+
+            // スタート画面
+            createStartScreen.call(this);
+        }
+
+        function createStartScreen() {
+            startScreen = scene.add.container(0, 0);
+
+            // 装飾的な円形
+            const decorCircle1 = scene.add.circle(80, 120, 40, 0x4A90E2, 0.08);
+            startScreen.add(decorCircle1);
+            
+            const decorCircle2 = scene.add.circle(320, 180, 30, 0x50C878, 0.08);
+            startScreen.add(decorCircle2);
+
+            // ロゴアイコン
+            const logoBg = scene.add.circle(200, 180, 48, 0x4A90E2, 0.15);
+            startScreen.add(logoBg);
+            
+            const logoCore = scene.add.circle(200, 180, 32, 0x4A90E2, 1);
+            startScreen.add(logoCore);
+            
+            const logoHighlight = scene.add.circle(195, 175, 12, 0xFFFFFF, 0.4);
+            startScreen.add(logoHighlight);
+
+            // タイトル
+            const title = scene.add.text(200, 270, 'タップでジャンプ', {
+                fontSize: '38px',
+                fill: '#2C3E50',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '700',
+                letterSpacing: '1px'
+            });
+            title.setOrigin(0.5);
+            startScreen.add(title);
+
+            // サブタイトル
+            const subtitle = scene.add.text(200, 315, '避けて生き残れ！', {
+                fontSize: '16px',
+                fill: '#7F8C8D',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '400',
+                letterSpacing: '0.5px'
+            });
+            subtitle.setOrigin(0.5);
+            startScreen.add(subtitle);
+
+            // スタートボタン
+            const startButtonBg = scene.add.graphics();
+            startButtonBg.fillGradientStyle(0x4A90E2, 0x4A90E2, 0x357ABD, 0x357ABD, 1);
+            startButtonBg.fillRoundedRect(0, 0, 220, 56, 28);
+            startButtonBg.x = 90;
+            startButtonBg.y = 390;
+            startScreen.add(startButtonBg);
+
+            const startButtonText = scene.add.text(200, 418, 'スタート', {
+                fontSize: '20px',
+                fill: '#FFFFFF',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '600',
+                letterSpacing: '2px'
+            });
+            startButtonText.setOrigin(0.5);
+            startScreen.add(startButtonText);
+
+            // 記録カード
+            const recordCard = scene.add.graphics();
+            recordCard.fillStyle(0xFFFFFF, 0.9);
+            recordCard.fillRoundedRect(0, 0, 340, 160, 20);
+            recordCard.x = 30;
+            recordCard.y = 490;
+            startScreen.add(recordCard);
+
+            // ベストスコア
+            const bestLabel = scene.add.text(80, 515, 'ベストスコア', {
+                fontSize: '13px',
+                fill: '#7F8C8D',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '400',
+                letterSpacing: '1px'
+            });
+            bestLabel.setOrigin(0.5);
+            startScreen.add(bestLabel);
+
+            const bestValue = scene.add.text(80, 555, bestScore.toFixed(1) + '秒', {
+                fontSize: '32px',
+                fill: '#4A90E2',
+                fontFamily: 'Poppins',
+                fontStyle: '700',
+                letterSpacing: '0px'
+            });
+            bestValue.setOrigin(0.5);
+            startScreen.add(bestValue);
+
+            // 区切り線
+            const divider = scene.add.graphics();
+            divider.lineStyle(1, 0xE0E0E0, 1);
+            divider.lineBetween(0, 0, 0, 80);
+            divider.x = 200;
+            divider.y = 510;
+            startScreen.add(divider);
+
+            // プレイ回数
+            const countLabel = scene.add.text(280, 515, 'プレイ回数', {
+                fontSize: '13px',
+                fill: '#7F8C8D',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '400',
+                letterSpacing: '1px'
+            });
+            countLabel.setOrigin(0.5);
+            startScreen.add(countLabel);
+
+            const countValue = scene.add.text(280, 555, gameCount + '回', {
+                fontSize: '32px',
+                fill: '#50C878',
+                fontFamily: 'Poppins',
+                fontStyle: '700',
+                letterSpacing: '0px'
+            });
+            countValue.setOrigin(0.5);
+            startScreen.add(countValue);
+
+            // リセットボタン（小さく控えめ）
+            const resetButton = scene.add.text(200, 615, '記録をリセット', {
+                fontSize: '12px',
+                fill: '#BDC3C7',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '400',
+                letterSpacing: '0.5px'
+            });
+            resetButton.setOrigin(0.5);
+            resetButton.setInteractive();
+            startScreen.add(resetButton);
+
+            resetButton.on('pointerover', () => {
+                resetButton.setStyle({ fill: '#E74C3C' });
+            });
+
+            resetButton.on('pointerout', () => {
+                resetButton.setStyle({ fill: '#BDC3C7' });
+            });
+
+            resetButton.on('pointerdown', () => {
+                if (confirm('記録を削除しますか？')) {
+                    resetGameData();
+                    startScreen.destroy();
+                    createStartScreen();
+                }
+            });
+
+            // スタートボタンのインタラクション
+            const buttonZone = scene.add.rectangle(200, 418, 220, 56, 0xFFFFFF, 0);
+            buttonZone.setInteractive();
+            startScreen.add(buttonZone);
+
+            buttonZone.on('pointerover', () => {
+                scene.tweens.add({
+                    targets: startButtonBg,
+                    scaleX: 1.05,
+                    scaleY: 1.05,
+                    duration: 200,
+                    ease: 'Back.easeOut'
+                });
+            });
+
+            buttonZone.on('pointerout', () => {
+                scene.tweens.add({
+                    targets: startButtonBg,
+                    scaleX: 1,
+                    scaleY: 1,
+                    duration: 200,
+                    ease: 'Power2'
+                });
+            });
+
+            buttonZone.on('pointerdown', () => {
+                scene.tweens.add({
+                    targets: startButtonBg,
+                    scaleX: 0.95,
+                    scaleY: 0.95,
+                    duration: 100,
+                    yoyo: true,
+                    ease: 'Power2',
+                    onComplete: () => {
+                        scene.tweens.add({
+                            targets: startScreen,
+                            alpha: 0,
+                            y: -50,
+                            duration: 500,
+                            ease: 'Power3.In',
+                            onComplete: () => {
+                                startScreen.destroy();
+                                startGame();
+                            }
+                        });
+                    }
+                });
+            });
+
+            // 装飾要素のアニメーション
+            scene.tweens.add({
+                targets: [decorCircle1, decorCircle2],
+                y: '+=20',
+                duration: 3000,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut'
+            });
+        }
+
+        function startGame() {
+            gameStarted = true;
+            gameOver = false;
+            score = 0;
+            difficultyTimer = 0;
+
+            // プレイ回数を増やす
+            gameCount++;
+            saveGameData();
+
+            // スコア背景カード
+            const scoreCardBg = scene.add.graphics();
+            scoreCardBg.fillStyle(0xFFFFFF, 0.9);
+            scoreCardBg.fillRoundedRect(0, 0, 160, 100, 20);
+            scoreCardBg.x = 120;
+            scoreCardBg.y = 60;
+
+            // スコアラベル
+            const scoreLabel = scene.add.text(200, 85, 'TIME', {
+                fontSize: '13px',
+                fill: '#7F8C8D',
+                fontFamily: 'Poppins',
+                fontStyle: '400',
+                letterSpacing: '2px'
+            });
+            scoreLabel.setOrigin(0.5);
+
+            // スコア表示
+            scoreText = scene.add.text(200, 125, '0.0', {
+                fontSize: '48px',
+                fill: '#2C3E50',
+                fontFamily: 'Poppins',
+                fontStyle: '700',
+                letterSpacing: '0px'
+            });
+            scoreText.setOrigin(0.5);
+
+            // 床
+            ground = scene.add.rectangle(200, 690, 400, 20, 0x000000, 0);
+            scene.physics.add.existing(ground, true);
+
+            // プレイヤーグロー
+            playerGlow = scene.add.circle(200, 550, 28, 0x4A90E2, 0.2);
+
+            // プレイヤー
+            const playerGraphics = scene.add.graphics();
+            playerGraphics.fillGradientStyle(0x4A90E2, 0x4A90E2, 0x357ABD, 0x357ABD, 1);
+            playerGraphics.fillCircle(0, 0, 18);
+            
+            const playerHighlight = scene.add.circle(-5, -5, 6, 0xFFFFFF, 0.6);
+            
+            playerContainer = scene.add.container(200, 550);
+            playerContainer.add(playerGraphics);
+            playerContainer.add(playerHighlight);
+            
+            scene.physics.add.existing(playerContainer);
+            playerContainer.body.setBounce(0.6);
+            playerContainer.body.setCollideWorldBounds(true);
+            playerContainer.body.setCircle(18);
+            
+            player = playerContainer;
+
+            // 敵グループ
+            enemies = scene.physics.add.group();
+
+            // 衝突判定
+            scene.physics.add.collider(player, ground);
+            scene.physics.add.overlap(player, enemies, hitEnemy, null, scene);
+
+            // 操作ヒント
+            const hintIcon = scene.add.circle(200, 615, 24, 0x4A90E2, 0.1);
+            const hintText = scene.add.text(200, 615, '👆', {
+                fontSize: '20px'
+            });
+            hintText.setOrigin(0.5);
+
+            const hintLabel = scene.add.text(200, 655, '画面をタップして左右に移動', {
+                fontSize: '13px',
+                fill: '#7F8C8D',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '300'
+            });
+            hintLabel.setOrigin(0.5);
+
+            scene.tweens.add({
+                targets: [hintIcon, hintText, hintLabel],
+                alpha: 0.5,
+                duration: 1000,
+                ease: 'Power2'
+            });
+
+            scene.time.delayedCall(4000, () => {
+                scene.tweens.add({
+                    targets: [hintIcon, hintText, hintLabel],
+                    alpha: 0,
+                    duration: 1000,
+                    ease: 'Power2',
+                    onComplete: () => {
+                        hintIcon.destroy();
+                        hintText.destroy();
+                        hintLabel.destroy();
+                    }
+                });
+            });
+
+            // タップイベント
+            scene.input.off('pointerdown');
+            scene.input.on('pointerdown', (pointer) => {
+                if (!gameOver && gameStarted) {
+                    player.body.setVelocityY(-400);
+                    const targetX = pointer.x;
+                    const currentX = player.x;
+                    const direction = targetX > currentX ? 1 : -1;
+                    player.body.setVelocityX(direction * 300);
+
+                    // バウンドエフェクト
+                    const bounceRing = scene.add.circle(player.x, player.y, 18, 0x4A90E2, 0.4);
+                    scene.tweens.add({
+                        targets: bounceRing,
+                        scale: 2.5,
+                        alpha: 0,
+                        duration: 400,
+                        ease: 'Power2',
+                        onComplete: () => bounceRing.destroy()
+                    });
+
+                    // プレイヤーのバウンドアニメーション
+                    scene.tweens.add({
+                        targets: player,
+                        scaleX: 1.1,
+                        scaleY: 0.9,
+                        duration: 100,
+                        yoyo: true,
+                        ease: 'Power2'
+                    });
+                }
+            });
+
+            gameStartTime = scene.time.now;
+            spawnEnemy();
+        }
+
+        function update() {
+            if (!gameStarted || gameOver) return;
+
+            // プレイヤーグローの追従
+            if (playerGlow && player) {
+                playerGlow.x = player.x;
+                playerGlow.y = player.y;
+            }
+
+            const elapsed = (scene.time.now - gameStartTime) / 1000;
+            score = elapsed;
+            if (scoreText) {
+                scoreText.setText(score.toFixed(1));
+            }
+
+            difficultyTimer = elapsed;
+            
+            enemies.children.entries.forEach(enemy => {
+                if (enemy.y > 720) {
+                    enemy.destroy();
+                }
+            });
+        }
+
+        function spawnEnemy() {
+            if (!gameStarted || gameOver) return;
+
+            const x = Phaser.Math.Between(50, 350);
+            
+            // 敵
+            const enemyGraphics = scene.add.graphics();
+            enemyGraphics.fillGradientStyle(0xE74C3C, 0xE74C3C, 0xC0392B, 0xC0392B, 1);
+            enemyGraphics.fillRoundedRect(-14, -14, 28, 28, 8);
+            enemyGraphics.x = x;
+            enemyGraphics.y = -20;
+
+            scene.physics.add.existing(enemyGraphics);
+            enemyGraphics.body.setSize(28, 28);
+            enemies.add(enemyGraphics);
+
+            const speedMultiplier = Math.min(1 + difficultyTimer / 15, 3);
+            enemyGraphics.body.setVelocityY(baseEnemySpeed * speedMultiplier);
+            enemyGraphics.body.setGravityY(-800);
+
+            // 敵の回転アニメーション
+            scene.tweens.add({
+                targets: enemyGraphics,
+                angle: 360,
+                duration: 2000,
+                repeat: -1,
+                ease: 'Linear'
+            });
+
+            const spawnDelay = baseSpawnDelay / speedMultiplier;
+            enemySpawnTimer = scene.time.delayedCall(spawnDelay, () => {
+                spawnEnemy();
+            });
+        }
+
+        function hitEnemy(player, enemy) {
+            if (gameOver) return;
+            gameOver = true;
+
+            // ベストスコア更新
+            let isNewRecord = false;
+            if (score > bestScore) {
+                bestScore = score;
+                isNewRecord = true;
+                saveGameData();
+            }
+
+            // 衝突エフェクト
+            const impactWave = scene.add.circle(player.x, player.y, 20, 0xE74C3C, 0.6);
+            scene.tweens.add({
+                targets: impactWave,
+                scale: 4,
+                alpha: 0,
+                duration: 500,
+                ease: 'Power3.Out'
+            });
+
+            enemies.children.entries.forEach(e => {
+                if (e.body) e.body.setVelocity(0, 0);
+            });
+
+            player.body.setVelocity(0, 0);
+            if (playerGlow) playerGlow.setAlpha(0);
+
+            if (enemySpawnTimer) {
+                enemySpawnTimer.remove();
+            }
+
+            // スコアを上に移動
+            scene.tweens.add({
+                targets: scoreText,
+                y: 220,
+                scale: 1.3,
+                duration: 600,
+                ease: 'Back.easeOut'
+            });
+
+            // リザルトカード
+            const resultCard = scene.add.graphics();
+            resultCard.fillStyle(0xFFFFFF, 0.95);
+            resultCard.fillRoundedRect(0, 0, 320, 340, 24);
+            resultCard.x = 40;
+            resultCard.y = 1000;
+
+            scene.tweens.add({
+                targets: resultCard,
+                y: 310,
+                duration: 600,
+                delay: 400,
+                ease: 'Back.easeOut'
+            });
+
+            // 結果ラベル
+            const resultLabel = scene.add.text(200, 1000, 'タイム', {
+                fontSize: '14px',
+                fill: '#7F8C8D',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '400',
+                letterSpacing: '2px'
+            });
+            resultLabel.setOrigin(0.5);
+
+            scene.tweens.add({
+                targets: resultLabel,
+                y: 340,
+                alpha: { from: 0, to: 1 },
+                duration: 600,
+                delay: 500,
+                ease: 'Power2'
+            });
+
+            // 新記録バッジ
+            if (isNewRecord) {
+                const newRecordBadge = scene.add.graphics();
+                newRecordBadge.fillStyle(0xFFD700, 1);
+                newRecordBadge.fillRoundedRect(0, 0, 100, 28, 14);
+                newRecordBadge.x = 150;
+                newRecordBadge.y = 1000;
+
+                const newRecordText = scene.add.text(200, 1000, '🎉 新記録！', {
+                    fontSize: '13px',
+                    fill: '#FFFFFF',
+                    fontFamily: 'Noto Sans JP',
+                    fontStyle: '600'
+                });
+                newRecordText.setOrigin(0.5);
+
+                scene.tweens.add({
+                    targets: [newRecordBadge, newRecordText],
+                    y: 385,
+                    alpha: { from: 0, to: 1 },
+                    duration: 600,
+                    delay: 600,
+                    ease: 'Back.easeOut'
+                });
+            }
+
+            // ベストスコア表示
+            const bestScoreText = scene.add.text(200, 1000, 'ベスト: ' + bestScore.toFixed(1) + '秒', {
+                fontSize: '15px',
+                fill: '#4A90E2',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '600'
+            });
+            bestScoreText.setOrigin(0.5);
+
+            scene.tweens.add({
+                targets: bestScoreText,
+                y: 435,
+                alpha: { from: 0, to: 1 },
+                duration: 600,
+                delay: 650,
+                ease: 'Power2'
+            });
+
+            // リスタートボタン
+            const restartBg = scene.add.graphics();
+            restartBg.fillGradientStyle(0x50C878, 0x50C878, 0x3DA35D, 0x3DA35D, 1);
+            restartBg.fillRoundedRect(0, 0, 240, 52, 26);
+            restartBg.x = 80;
+            restartBg.y = 1000;
+
+            scene.tweens.add({
+                targets: restartBg,
+                y: 510,
+                alpha: { from: 0, to: 1 },
+                duration: 600,
+                delay: 700,
+                ease: 'Back.easeOut'
+            });
+
+            const restartText = scene.add.text(200, 1000, 'もう一回プレイ', {
+                fontSize: '18px',
+                fill: '#FFFFFF',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '600',
+                letterSpacing: '1px'
+            });
+            restartText.setOrigin(0.5);
+
+            scene.tweens.add({
+                targets: restartText,
+                y: 536,
+                alpha: { from: 0, to: 1 },
+                duration: 600,
+                delay: 700,
+                ease: 'Power2'
+            });
+
+            // タイトルに戻るボタン
+            const backButton = scene.add.text(200, 1000, 'タイトルへ', {
+                fontSize: '14px',
+                fill: '#7F8C8D',
+                fontFamily: 'Noto Sans JP',
+                fontStyle: '400'
+            });
+            backButton.setOrigin(0.5);
+            backButton.setInteractive();
+
+            scene.tweens.add({
+                targets: backButton,
+                y: 600,
+                alpha: { from: 0, to: 0.7 },
+                duration: 600,
+                delay: 750,
+                ease: 'Power2'
+            });
+
+            backButton.on('pointerover', () => {
+                backButton.setStyle({ fill: '#2C3E50' });
+            });
+
+            backButton.on('pointerout', () => {
+                backButton.setStyle({ fill: '#7F8C8D' });
+            });
+
+            backButton.on('pointerdown', () => {
+                location.reload();
+            });
+
+            // リスタートボタンのインタラクション
+            const buttonZone = scene.add.rectangle(200, 536, 240, 52, 0xFFFFFF, 0);
+            buttonZone.setInteractive();
+
+            buttonZone.on('pointerover', () => {
+                scene.tweens.add({
+                    targets: restartBg,
+                    scaleX: 1.05,
+                    scaleY: 1.05,
+                    duration: 200,
+                    ease: 'Back.easeOut'
+                });
+            });
+
+            buttonZone.on('pointerout', () => {
+                scene.tweens.add({
+                    targets: restartBg,
+                    scaleX: 1,
+                    scaleY: 1,
+                    duration: 200,
+                    ease: 'Power2'
+                });
+            });
+
+            buttonZone.on('pointerdown', () => {
+                scene.tweens.add({
+                    targets: restartBg,
+                    scaleX: 0.95,
+                    scaleY: 0.95,
+                    duration: 100,
+                    yoyo: true,
+                    ease: 'Power2',
+                    onComplete: () => {
+                        location.reload();
+                    }
+                });
+            });
+        }
+    </script>
+</body>
+</html>
